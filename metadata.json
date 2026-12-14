@@ -1,0 +1,6 @@
+{
+  "name": "Atlas 10 — Class 10 Social Science Map Work",
+  "description": "Interactive India map practice game for Class 10 Social Science Geography and History map work with Study Mode, Exam Mode, forgiving location validation, and 5-Mark Board Mock tests.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
