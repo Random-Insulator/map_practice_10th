@@ -8,10 +8,15 @@ import {
   SUBCATEGORY_LABELS,
   TOPICS,
 } from '../data/syllabus';
-import type { TopicId } from '../types/map';
+import type { ConcreteTopicId } from '../types/map';
+import {
+  ALL_CONCRETE_TOPIC_IDS,
+  ALL_GEOGRAPHY_TOPIC_IDS,
+  getSelectionSummary,
+} from './ChapterPicker';
 
 interface StudyDeckProps {
-  topic: TopicId;
+  selectedTopics: ConcreteTopicId[];
   selectedPointId: string | null;
   selectedRiverId: string | null;
   selectedSoilId: string | null;
@@ -24,7 +29,7 @@ interface StudyDeckProps {
 }
 
 export const StudyDeck: React.FC<StudyDeckProps> = ({
-  topic,
+  selectedTopics,
   selectedPointId,
   selectedRiverId,
   selectedSoilId,
@@ -35,15 +40,37 @@ export const StudyDeck: React.FC<StudyDeckProps> = ({
   onSelectCrop,
   onSwitchToExam,
 }) => {
-  const topicMeta = TOPICS.find((t) => t.id === topic) ?? TOPICS[0];
+  const isSingleSoils =
+    selectedTopics.length === 1 && selectedTopics[0] === 'soils';
+  const isSingleCrops =
+    selectedTopics.length === 1 && selectedTopics[0] === 'crops';
+
+  const headerInfo = useMemo(() => {
+    if (selectedTopics.length === ALL_CONCRETE_TOPIC_IDS.length) {
+      return TOPICS.find((t) => t.id === 'all') ?? TOPICS[0];
+    }
+    if (
+      selectedTopics.length === ALL_GEOGRAPHY_TOPIC_IDS.length &&
+      selectedTopics.every((id) => id !== 'history')
+    ) {
+      return TOPICS.find((t) => t.id === 'all-geography') ?? TOPICS[0];
+    }
+    if (selectedTopics.length === 1) {
+      return TOPICS.find((t) => t.id === selectedTopics[0]) ?? TOPICS[0];
+    }
+    const labels = selectedTopics
+      .map((id) => TOPICS.find((t) => t.id === id)?.shortLabel ?? id)
+      .join(', ');
+    return {
+      label: getSelectionSummary(selectedTopics),
+      description: `Custom mix (${selectedTopics.length} chapters): ${labels}.`,
+    };
+  }, [selectedTopics]);
 
   const filteredPoints = useMemo(() => {
-    if (topic === 'soils' || topic === 'crops') return [];
-    if (topic === 'all-geography') {
-      return MAP_POINTS.filter((p) => p.subject === 'geography');
-    }
-    return MAP_POINTS.filter((p) => topic === 'all' || p.topic === topic);
-  }, [topic]);
+    if (isSingleSoils || isSingleCrops) return [];
+    return MAP_POINTS.filter((p) => selectedTopics.includes(p.topic));
+  }, [selectedTopics, isSingleSoils, isSingleCrops]);
 
   const selectedPoint = useMemo(
     () => MAP_POINTS.find((p) => p.id === selectedPointId) ?? null,
@@ -83,15 +110,15 @@ export const StudyDeck: React.FC<StudyDeckProps> = ({
           </button>
         </div>
         <h2 className="mt-1 font-display text-xl font-semibold text-slate-900 dark:text-slate-50 leading-snug">
-          {topicMeta.label}
+          {headerInfo.label}
         </h2>
         <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-          {topicMeta.description} Click any marker or region on the map to inspect its NCERT notes.
+          {headerInfo.description} Click any marker or region on the map to inspect its NCERT notes.
         </p>
       </div>
 
       {/* Selected Detail Inspector */}
-      {selectedPoint && topic !== 'soils' && topic !== 'crops' && (
+      {selectedPoint && !isSingleSoils && !isSingleCrops && (
         <div
           data-testid="study-detail-card"
           className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-4 space-y-2"
@@ -136,7 +163,7 @@ export const StudyDeck: React.FC<StudyDeckProps> = ({
         </div>
       )}
 
-      {selectedRiver && !selectedPoint && topic !== 'soils' && topic !== 'crops' && (
+      {selectedRiver && !selectedPoint && !isSingleSoils && !isSingleCrops && (
         <div
           data-testid="study-detail-card"
           className="rounded-lg bg-sky-50/70 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/70 p-4 space-y-2"
@@ -155,7 +182,7 @@ export const StudyDeck: React.FC<StudyDeckProps> = ({
       )}
 
       {/* SOILS STUDY VIEW */}
-      {topic === 'soils' && (
+      {isSingleSoils && (
         <div className="flex-1 flex flex-col gap-3 overflow-y-auto pr-0.5">
           {selectedSoil ? (
             <div
@@ -225,7 +252,7 @@ export const StudyDeck: React.FC<StudyDeckProps> = ({
       )}
 
       {/* CROPS STUDY VIEW */}
-      {topic === 'crops' && (
+      {isSingleCrops && (
         <div className="flex-1 flex flex-col gap-3 overflow-y-auto pr-0.5">
           <div className="grid grid-cols-2 gap-1.5">
             {CROP_ITEMS.map((crop) => {
@@ -269,8 +296,8 @@ export const StudyDeck: React.FC<StudyDeckProps> = ({
         </div>
       )}
 
-      {/* POINT LOCATIONS LIST (Dams, Minerals, Software, Lifelines, History, All) */}
-      {topic !== 'soils' && topic !== 'crops' && (
+      {/* POINT LOCATIONS LIST (Dams, Minerals, Software, Lifelines, History, All, Custom Mix) */}
+      {!isSingleSoils && !isSingleCrops && (
         <div className="flex-1 flex flex-col min-h-0">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
             <span className="flex items-center gap-1">

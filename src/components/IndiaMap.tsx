@@ -5,11 +5,11 @@ import indiaRaw from '../data/india-states.geo.json';
 import { CROP_ITEMS, MAP_POINTS, SOIL_TYPES } from '../data/syllabus';
 import type {
   AppMode,
+  ConcreteTopicId,
   LonLat,
   MapPointItem,
   QuizQuestion,
   SubCategory,
-  TopicId,
   UserMapClick,
   ValidationResult,
 } from '../types/map';
@@ -23,7 +23,7 @@ const SVG_HEIGHT = 780;
 interface IndiaMapProps {
   mode: AppMode;
   darkMode: boolean;
-  topic: TopicId;
+  selectedTopics: ConcreteTopicId[];
   // Study mode selection
   selectedStudyPointId: string | null;
   selectedStudyRiverId: string | null;
@@ -161,7 +161,7 @@ function renderPointShape(
 export const IndiaMap: React.FC<IndiaMapProps> = ({
   mode,
   darkMode,
-  topic,
+  selectedTopics,
   selectedStudyPointId,
   selectedStudyRiverId,
   selectedStudySoilId,
@@ -420,15 +420,17 @@ export const IndiaMap: React.FC<IndiaMapProps> = ({
   const isExamActive = mode === 'exam' && !validationResult && !isReviewing;
   const isExamRevealed = mode === 'exam' && (!!validationResult || isReviewing);
 
+  const isSingleSoils =
+    selectedTopics.length === 1 && selectedTopics[0] === 'soils';
+  const isSingleCrops =
+    selectedTopics.length === 1 && selectedTopics[0] === 'crops';
+
   // Study mode visible points
   const studyPoints = useMemo(() => {
     if (mode !== 'study') return [];
-    if (topic === 'soils' || topic === 'crops') return [];
-    if (topic === 'all-geography') {
-      return MAP_POINTS.filter((p) => p.subject === 'geography');
-    }
-    return MAP_POINTS.filter((p) => topic === 'all' || p.topic === topic);
-  }, [mode, topic]);
+    if (isSingleSoils || isSingleCrops) return [];
+    return MAP_POINTS.filter((p) => selectedTopics.includes(p.topic));
+  }, [mode, selectedTopics, isSingleSoils, isSingleCrops]);
 
   // Exam revealed target points
   const revealedTargetPoints: MapPointItem[] = useMemo(() => {
@@ -440,7 +442,7 @@ export const IndiaMap: React.FC<IndiaMapProps> = ({
 
   // Active shaded soil belt(s)
   const visibleSoilIds = useMemo<string[]>(() => {
-    if (mode === 'study' && topic === 'soils') {
+    if (mode === 'study' && isSingleSoils) {
       return selectedStudySoilId
         ? [selectedStudySoilId]
         : SOIL_TYPES.map((s) => s.id);
@@ -461,14 +463,14 @@ export const IndiaMap: React.FC<IndiaMapProps> = ({
       return [activeQuestion.targetSoilId];
     }
     return [];
-  }, [mode, topic, selectedStudySoilId, activeQuestion, isExamRevealed]);
+  }, [mode, isSingleSoils, selectedStudySoilId, activeQuestion, isExamRevealed]);
 
   // Highlighted crop states
   const highlightedCropStates = useMemo<{
     states: string[];
     color: string;
   } | null>(() => {
-    if (mode === 'study' && topic === 'crops') {
+    if (mode === 'study' && isSingleCrops) {
       const crop =
         CROP_ITEMS.find((c) => c.id === selectedStudyCropId) ?? CROP_ITEMS[0];
       return { states: crop.majorStates, color: crop.accentColor };
@@ -478,7 +480,7 @@ export const IndiaMap: React.FC<IndiaMapProps> = ({
       if (crop) return { states: crop.majorStates, color: crop.accentColor };
     }
     return null;
-  }, [mode, topic, selectedStudyCropId, isExamRevealed, activeQuestion]);
+  }, [mode, isSingleCrops, selectedStudyCropId, isExamRevealed, activeQuestion]);
 
   // User click projected SVG point
   const projectedUserClick = useMemo(() => {
@@ -503,7 +505,7 @@ export const IndiaMap: React.FC<IndiaMapProps> = ({
   }, [isExamRevealed, userClick, revealedTargetPoints, validationResult, projection]);
 
   const showSoilLegend =
-    (mode === 'study' && topic === 'soils') ||
+    (mode === 'study' && isSingleSoils) ||
     (isExamRevealed && !!activeQuestion?.targetSoilId);
 
   // Transform string centered on SVG midpoint
@@ -890,10 +892,8 @@ export const IndiaMap: React.FC<IndiaMapProps> = ({
                       darkMode ? '#0F172A' : '#FFFFFF',
                       1.5 * invScale
                     )}
-                    {/* Label: always show for selected, hovered, or focused single-topic views */}
-                    {(isSelected ||
-                      isHovered ||
-                      (topic !== 'all' && topic !== 'all-geography')) && (() => {
+                    {/* Label: always show for selected, hovered, or focused views with <=16 pins */}
+                    {(isSelected || isHovered || studyPoints.length <= 16) && (() => {
                       const alignLeft =
                         pt.id === 'steel-bokaro' ||
                         pt.id === 'coal-bokaro' ||

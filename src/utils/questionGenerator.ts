@@ -1,5 +1,6 @@
 import { CROP_ITEMS, MAP_POINTS, SOIL_TYPES } from '../data/syllabus';
 import type {
+  ConcreteTopicId,
   MapPointItem,
   QuestionTypeFilter,
   QuizQuestion,
@@ -821,20 +822,29 @@ export function buildQuestionBank(rng: () => number = Math.random): QuizQuestion
 }
 
 /**
- * Generates a balanced Practice Round for the chosen Topic and Question Type filter.
+ * Generates a balanced Practice Round for either a TopicId preset or an explicit list of chapters.
+ * When multiple chapters are selected, questions rotate round-robin across chapters and question types
+ * so every selected chapter is well represented.
  */
 export function generatePracticeRound(
-  topic: TopicId,
+  topicSelection: TopicId | ConcreteTopicId[],
   typeFilter: QuestionTypeFilter,
   count = 8,
   rng: () => number = Math.random
 ): QuizQuestion[] {
   const bank = buildQuestionBank(rng);
 
+  const selectedSet: Set<ConcreteTopicId> | null = Array.isArray(topicSelection)
+    ? new Set(topicSelection)
+    : null;
+
   const matchesTopic = (q: QuizQuestion) => {
-    if (topic === 'all') return true;
-    if (topic === 'all-geography') return q.subject === 'geography';
-    return q.topic === topic;
+    if (selectedSet) {
+      return selectedSet.size === 0 ? true : selectedSet.has(q.topic);
+    }
+    if (topicSelection === 'all') return true;
+    if (topicSelection === 'all-geography') return q.subject === 'geography';
+    return q.topic === topicSelection;
   };
 
   let filtered = bank.filter((q) => {
@@ -843,12 +853,58 @@ export function generatePracticeRound(
     return topicMatch && typeMatch;
   });
 
-  // Fallback if a narrow topic+type combo has few items (e.g. soils + type2)
+  // Fallback if a narrow topic+type combo has zero items (e.g. soils + type2)
   if (filtered.length === 0) {
     filtered = bank.filter(matchesTopic);
   }
 
-  if (typeFilter === 'mixed' && (topic === 'all' || topic === 'all-geography')) {
+  // Multi-chapter explicit selection (2+ chapters): round-robin across chosen chapters while mixing typologies
+  if (selectedSet && selectedSet.size > 1) {
+    const chapterIds = shuffleWithRng(Array.from(selectedSet), rng);
+    const chapterBuckets = chapterIds
+      .map((chId) => {
+        const chQs = filtered.filter((q) => q.topic === chId);
+        if (typeFilter !== 'mixed') return shuffleWithRng(chQs, rng);
+        // Interleave Type 1 / Type 2 / Type 3 inside each chapter bucket
+        const byType = [
+          shuffleWithRng(chQs.filter((q) => q.type === 'type1'), rng),
+          shuffleWithRng(chQs.filter((q) => q.type === 'type2'), rng),
+          shuffleWithRng(chQs.filter((q) => q.type === 'type3'), rng),
+        ];
+        const interleaved: QuizQuestion[] = [];
+        let tIdx = Math.floor(rng() * 3);
+        let guard = 0;
+        while (interleaved.length < chQs.length && guard < 100) {
+          const next = byType[tIdx % 3].shift();
+          if (next) interleaved.push(next);
+          tIdx++;
+          guard++;
+        }
+        return interleaved;
+      })
+      .filter((b) => b.length > 0);
+
+    const picked: QuizQuestion[] = [];
+    const targetCount = Math.min(count, filtered.length);
+    let cIdx = 0;
+    let guard = 0;
+    while (picked.length < targetCount && chapterBuckets.length > 0 && guard < 200) {
+      const bucket = chapterBuckets[cIdx % chapterBuckets.length];
+      const next = bucket.shift();
+      if (next && !picked.some((p) => p.id === next.id)) {
+        picked.push(next);
+      }
+      cIdx++;
+      guard++;
+    }
+    return picked;
+  }
+
+  if (
+    typeFilter === 'mixed' &&
+    !Array.isArray(topicSelection) &&
+    (topicSelection === 'all' || topicSelection === 'all-geography')
+  ) {
     // Ensure a crisp mix of Type 1, Type 2, and Type 3 across varied chapters
     const t1 = shuffleWithRng(filtered.filter((q) => q.type === 'type1'), rng);
     const t2 = shuffleWithRng(filtered.filter((q) => q.type === 'type2'), rng);

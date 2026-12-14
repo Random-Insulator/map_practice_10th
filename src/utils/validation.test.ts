@@ -19,7 +19,7 @@ const indiaGeo: IndiaFeatureCollection = JSON.parse(
   fs.readFileSync(new URL('../data/india-states.geo.json', import.meta.url), 'utf8')
 );
 
-test('fuzzy name matcher accepts minor misspellings, aliases, and state abbreviations', () => {
+test('fuzzy name matcher accepts minor typos & aliases while rejecting sloppy spellings', () => {
   assert.equal(isFuzzyMatch('Hirakund', ['Hirakud', 'Hirakud Dam']), true);
   assert.equal(isFuzzyMatch('Nagarjun Sagar', ['Nagarjuna Sagar']), true);
   assert.equal(isFuzzyMatch('UP', ['Uttar Pradesh']), true);
@@ -28,6 +28,12 @@ test('fuzzy name matcher accepts minor misspellings, aliases, and state abbrevia
   assert.equal(isFuzzyMatch('Cochin', ['Kochi', 'cochin']), true);
   assert.equal(isFuzzyMatch('Bhakra', ['Bhakra Nangal', 'bhakra']), true);
   assert.equal(isFuzzyMatch('Mumbai', ['Chennai']), false);
+
+  // Stricter spelling checks: short names require exact match & medium names allow at most 1 edit
+  assert.equal(isFuzzyMatch('Duri', ['Durg']), false);
+  assert.equal(isFuzzyMatch('Hirakndd', ['Hirakud']), false);
+  assert.equal(isFuzzyMatch('Surratx', ['Surat']), false);
+  assert.equal(isFuzzyMatch('Kochyy', ['Kochi']), false);
 });
 
 test('GeoJSON state lookup resolves Indian states accurately', () => {
@@ -37,25 +43,36 @@ test('GeoJSON state lookup resolves Indian states accurately', () => {
   assert.equal(findClickedState([76.43, 31.41], indiaGeo.features), 'Himachal Pradesh');
 });
 
-test('forgiving validation accepts clicks in state or generous vicinity for dams & border sites', () => {
+test('balanced location validation accepts clicks in target state region while rejecting far-off clicks in huge states', () => {
   const bank = buildQuestionBank(() => 0.42);
   const hirakudQ = bank.find((q) => q.id === 't1-dam-hirakud');
   assert.ok(hirakudQ);
 
-  // Clicking in eastern Odisha (far from exact western Odisha dam coordinates, but inside Odisha!)
-  const easternOdisha: [number, number] = [85.82, 20.29];
-  const state = findClickedState(easternOdisha, indiaGeo.features);
-  assert.equal(state, 'Odisha');
-
-  const res = validateQuestionAttempt(
+  // Clicking in western/central Odisha (~75 km from Hirakud) should PASS
+  const westernOdisha: [number, number] = [84.5, 21.2];
+  const stateNear = findClickedState(westernOdisha, indiaGeo.features);
+  assert.equal(stateNear, 'Odisha');
+  const nearRes = validateQuestionAttempt(
     hirakudQ,
-    { coords: easternOdisha, clickedState: state },
+    { coords: westernOdisha, clickedState: stateNear },
     ''
   );
-  assert.equal(res.isCorrect, true);
-  assert.equal(res.locationCorrect, true);
+  assert.equal(nearRes.isCorrect, true);
+  assert.equal(nearRes.locationCorrect, true);
 
-  // Border site: Bhakra Nangal should accept Punjab click too!
+  // Clicking on the far eastern coast of Odisha (~247 km away) should now be REJECTED as too far
+  const farEasternOdisha: [number, number] = [85.82, 20.29];
+  const stateFar = findClickedState(farEasternOdisha, indiaGeo.features);
+  assert.equal(stateFar, 'Odisha');
+  const farRes = validateQuestionAttempt(
+    hirakudQ,
+    { coords: farEasternOdisha, clickedState: stateFar },
+    ''
+  );
+  assert.equal(farRes.isCorrect, false);
+  assert.equal(farRes.locationCorrect, false);
+
+  // Border site: Bhakra Nangal still accepts nearby Punjab click (~80 km away)
   const bhakraQ = bank.find((q) => q.id === 't1-dam-bhakra-nangal');
   assert.ok(bhakraQ);
   const punjabClick: [number, number] = [75.85, 30.9];
@@ -69,23 +86,41 @@ test('forgiving validation accepts clicks in state or generous vicinity for dams
   assert.equal(pbRes.isCorrect, true);
 });
 
-test('broad Type 2 clue in Gujarat accepts Kheda, Ahmedabad, or Dandi without punishing overlapping spots', () => {
+test('broad Type 2 clue in Gujarat accepts Kheda, Ahmedabad, or Dandi when clicked in their respective region', () => {
   const bank = buildQuestionBank(() => 0.3);
   const gujaratHistQ = bank.find((q) => q.id === 't2-hist-gujarat');
   assert.ok(gujaratHistQ);
 
-  const gujaratClick: [number, number] = [72.6, 22.8];
-  const state = findClickedState(gujaratClick, indiaGeo.features);
+  const centralGujarat: [number, number] = [72.6, 22.8];
+  const state = findClickedState(centralGujarat, indiaGeo.features);
   assert.equal(state, 'Gujarat');
 
-  for (const name of ['Kheda', 'Ahmedabad', 'Dandi']) {
+  for (const name of ['Kheda', 'Ahmedabad']) {
     const res = validateQuestionAttempt(
       gujaratHistQ,
-      { coords: gujaratClick, clickedState: state },
+      { coords: centralGujarat, clickedState: state },
       name
     );
-    assert.equal(res.isCorrect, true, `Expected ${name} to be accepted`);
+    assert.equal(res.isCorrect, true, `Expected ${name} to be accepted in central Gujarat`);
   }
+
+  // Clicking central Gujarat (~213 km north of Dandi) should reject Dandi under tighter checking
+  const farDandi = validateQuestionAttempt(
+    gujaratHistQ,
+    { coords: centralGujarat, clickedState: state },
+    'Dandi'
+  );
+  assert.equal(farDandi.isCorrect, false);
+
+  // Clicking southern coastal Gujarat accepts Dandi
+  const southGujarat: [number, number] = [72.85, 21.0];
+  const southState = findClickedState(southGujarat, indiaGeo.features);
+  const dandiRes = validateQuestionAttempt(
+    gujaratHistQ,
+    { coords: southGujarat, clickedState: southState },
+    'Dandi'
+  );
+  assert.equal(dandiRes.isCorrect, true, 'Expected Dandi to be accepted on the southern Gujarat coast');
 });
 
 test('Type 3 river clue accepts either Sutlej (Bhakra Nangal) or Mahanadi (Hirakud)', () => {
@@ -253,5 +288,32 @@ test('Geography Only (all-geography) generates strictly Geography questions with
   const distinctTypes = new Set(mixedRound.map((q) => q.type));
   assert.equal(distinctTypes.size, 3);
 });
+
+test('Multi-chapter selection builds balanced rounds strictly from selected chapters and rejects mismatched crop state click/name', () => {
+  const chosen = ['dams', 'coal-mines', 'history'] as const;
+  const round = generatePracticeRound([...chosen], 'mixed', 8, () => 0.33);
+  assert.equal(round.length, 8);
+  assert.ok(round.every((q) => chosen.includes(q.topic as (typeof chosen)[number])));
+
+  // Round-robin should guarantee at least 1 question from every selected chapter
+  for (const ch of chosen) {
+    assert.ok(
+      round.some((q) => q.topic === ch),
+      `Expected at least one question from selected chapter ${ch}`
+    );
+  }
+
+  // Type 2 crop state must match clicked state with typed state
+  const bank = buildQuestionBank(() => 0.25);
+  const wheatQ = bank.find((q) => q.id === 't2-crop-wheat-north');
+  assert.ok(wheatQ);
+  const mismatchRes = validateQuestionAttempt(
+    wheatQ,
+    { coords: [75.8, 30.9], clickedState: 'Punjab' },
+    'Uttar Pradesh'
+  );
+  assert.equal(mismatchRes.isCorrect, false);
+});
+
 
 

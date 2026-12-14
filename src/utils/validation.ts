@@ -13,8 +13,11 @@ import {
   pointInPolygon,
 } from './geo';
 
-const DEFAULT_POINT_TOLERANCE_KM = 165;
-const RIVER_CORRIDOR_TOLERANCE_KM = 115;
+const DEFAULT_POINT_TOLERANCE_KM = 115;
+const MAX_CUSTOM_TOLERANCE_KM = 165;
+const MAX_IN_STATE_DISTANCE_KM = 210;
+const RIVER_CORRIDOR_TOLERANCE_KM = 75;
+const MAX_RIVER_CORRIDOR_SITE_KM = 260;
 
 function getPointById(id: string): MapPointItem | undefined {
   return MAP_POINTS.find((p) => p.id === id);
@@ -25,39 +28,53 @@ function getRiverById(id: string) {
 }
 
 /**
- * Checks whether a map click forgivingly hits a specific syllabus point item.
- * Accepts:
- *  1) Clicking inside any of the item's acceptedStates (including border states)
- *  2) Clicking within toleranceKm (~165-245 km general vicinity)
- *  3) Clicking along the item's matching river corridor (for dam/river questions)
+ * Checks whether a map click hits a specific syllabus point item with balanced board-exam tolerance:
+ *  1) Clicking within the direct vicinity (~115 km, or up to ~165 km for offshore/border sites)
+ *  2) Clicking inside an accepted state AND within the site's general region (<= 210 km)
+ *  3) Clicking closely along the matching river corridor (<= 75 km of river & <= 260 km of site)
  */
 export function evaluatePointLocation(
   click: UserMapClick,
   item: MapPointItem,
   allowRiverCorridor: boolean
-): { ok: boolean; distanceKm: number; reason: 'state' | 'vicinity' | 'river' | 'miss' } {
+): {
+  ok: boolean;
+  distanceKm: number;
+  inAcceptedState: boolean;
+  reason: 'state' | 'vicinity' | 'river' | 'miss';
+} {
   const distanceKm = Math.round(haversineKm(click.coords, item.coords));
-  const tolerance = item.toleranceKm ?? DEFAULT_POINT_TOLERANCE_KM;
-
-  if (click.clickedState && item.acceptedStates.includes(click.clickedState)) {
-    return { ok: true, distanceKm, reason: 'state' };
-  }
+  const tolerance = Math.min(
+    item.toleranceKm ?? DEFAULT_POINT_TOLERANCE_KM,
+    MAX_CUSTOM_TOLERANCE_KM
+  );
+  const inAcceptedState =
+    !!click.clickedState && item.acceptedStates.includes(click.clickedState);
 
   if (distanceKm <= tolerance) {
-    return { ok: true, distanceKm, reason: 'vicinity' };
+    return {
+      ok: true,
+      distanceKm,
+      inAcceptedState,
+      reason: inAcceptedState ? 'state' : 'vicinity',
+    };
   }
 
-  if (allowRiverCorridor && item.riverId) {
+  if (inAcceptedState && distanceKm <= MAX_IN_STATE_DISTANCE_KM) {
+    return { ok: true, distanceKm, inAcceptedState: true, reason: 'state' };
+  }
+
+  if (allowRiverCorridor && item.riverId && distanceKm <= MAX_RIVER_CORRIDOR_SITE_KM) {
     const river = getRiverById(item.riverId);
     if (river) {
       const riverDist = distanceToPolylineKm(click.coords, river.coords);
       if (riverDist <= RIVER_CORRIDOR_TOLERANCE_KM) {
-        return { ok: true, distanceKm, reason: 'river' };
+        return { ok: true, distanceKm, inAcceptedState, reason: 'river' };
       }
     }
   }
 
-  return { ok: false, distanceKm, reason: 'miss' };
+  return { ok: false, distanceKm, inAcceptedState, reason: 'miss' };
 }
 
 function formatClickRegion(click: UserMapClick): string {
@@ -199,17 +216,20 @@ export function validateQuestionAttempt(
       };
     }
 
-    // Type 2: Locate a crop-producing state in a region AND name the state
+    // Type 2: Locate a crop-producing state in a region AND name that state
     const matchedTypedState = validStates.find((st) => isFuzzyMatch(typedAnswer, [st]));
     const nameOk = !!matchedTypedState;
 
-    // Forgiving rule: if student typed a valid state AND clicked either that state OR any valid state in the region, accept!
-    const exactPairMatch = locationOk && nameOk;
+    const statesMatch = !!clickedState && !!matchedTypedState && clickedState === matchedTypedState;
+    const exactPairMatch = locationOk && nameOk && statesMatch;
     let feedbackTitle = 'Spot on!';
     let feedbackMessage = `Excellent — ${clickedState} is a major ${crop?.name}-producing state. All major producing states are now highlighted.`;
 
     if (!exactPairMatch) {
-      if (locationOk && !nameOk) {
+      if (locationOk && nameOk && !statesMatch) {
+        feedbackTitle = 'Clicked state doesn’t match the typed state';
+        feedbackMessage = `You clicked ${clickedState} on the map but typed ${matchedTypedState}. Make sure the state you click matches the state you name.`;
+      } else if (locationOk && !nameOk) {
         feedbackTitle = 'Right state on the map, check the name';
         feedbackMessage = `You clicked ${clickedState}, which is a valid ${crop?.name}-producing state — check the state name spelling!`;
       } else if (!locationOk && nameOk) {
@@ -219,13 +239,11 @@ export function validateQuestionAttempt(
         feedbackTitle = 'Let’s review these crop states';
         feedbackMessage = `You clicked ${formatClickRegion(userClick)}. Valid syllabus states here are: ${validStates.join(', ')}.`;
       }
-    } else if (clickedState && matchedTypedState && clickedState !== matchedTypedState) {
-      feedbackMessage = `Accepted! Both ${clickedState} (clicked) and ${matchedTypedState} (named) are valid ${crop?.name}-producing states in this region.`;
     }
 
     return {
       isCorrect: exactPairMatch,
-      locationCorrect: locationOk,
+      locationCorrect: locationOk && (!nameOk || statesMatch),
       nameCorrect: nameOk,
       matchedLabel: matchedTypedState ?? clickedState ?? validStates[0],
       feedbackTitle,
@@ -286,8 +304,9 @@ export function validateQuestionAttempt(
       };
     }
 
-    const nearHint =
-      closest.eval.distanceKm <= 300
+    const nearHint = closest.eval.inAcceptedState
+      ? `Right state (${userClick.clickedState}), but ~${closest.eval.distanceKm} km from the site.`
+      : closest.eval.distanceKm <= 260
         ? `Close! You clicked ${formatClickRegion(userClick)} (~${closest.eval.distanceKm} km away).`
         : `You clicked ${formatClickRegion(userClick)} (~${closest.eval.distanceKm} km away).`;
 
@@ -297,7 +316,11 @@ export function validateQuestionAttempt(
       nameCorrect: true,
       nearestItemId: target.id,
       distanceKm: closest.eval.distanceKm,
-      feedbackTitle: closest.eval.distanceKm <= 300 ? 'Close — just outside the region' : 'Not in the right area',
+      feedbackTitle: closest.eval.inAcceptedState
+        ? 'Right state — aim closer to the exact region'
+        : closest.eval.distanceKm <= 260
+          ? 'Close — just outside the target area'
+          : 'Not in the right area',
       feedbackMessage: `${nearHint} ${target.displayLabel} is located in ${target.regionHint ?? target.state}.`,
     };
   }

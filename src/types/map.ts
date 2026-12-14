@@ -15,6 +15,8 @@ export type TopicId =
   | 'crops'
   | 'history';
 
+export type ConcreteTopicId = Exclude<TopicId, 'all' | 'all-geography'>;
+
 export type SubCategory =
   | 'dam'
   | 'iron-ore'

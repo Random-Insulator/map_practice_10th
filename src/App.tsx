@@ -1,17 +1,22 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Award, BookOpen, Compass, Globe2, Moon, Sun } from 'lucide-react';
+import {
+  ALL_CONCRETE_TOPIC_IDS,
+  ALL_GEOGRAPHY_TOPIC_IDS,
+  ChapterPicker,
+} from './components/ChapterPicker';
 import { ExamDeck } from './components/ExamDeck';
 import { IndiaMap } from './components/IndiaMap';
 import { RoundSummary } from './components/RoundSummary';
 import { StudyDeck } from './components/StudyDeck';
-import { CROP_ITEMS, MAP_POINTS, TOPICS } from './data/syllabus';
+import { CROP_ITEMS, MAP_POINTS } from './data/syllabus';
 import type {
   AppMode,
   AttemptRecord,
+  ConcreteTopicId,
   QuestionTypeFilter,
   QuizQuestion,
   RoundKind,
-  TopicId,
   UserMapClick,
   ValidationResult,
 } from './types/map';
@@ -60,9 +65,15 @@ export default function App() {
 
   // Core Mode & Filters
   const [mode, setMode] = useState<AppMode>('exam');
-  const [topic, setTopic] = useState<TopicId>('all');
+  const [selectedTopics, setSelectedTopics] = useState<ConcreteTopicId[]>(
+    () => [...ALL_CONCRETE_TOPIC_IDS]
+  );
   const [questionTypeFilter, setQuestionTypeFilter] =
     useState<QuestionTypeFilter>('mixed');
+
+  const isGeographyOnly =
+    selectedTopics.length === ALL_GEOGRAPHY_TOPIC_IDS.length &&
+    selectedTopics.every((id) => id !== 'history');
 
   // Study Mode Selection State
   const [selectedStudyPointId, setSelectedStudyPointId] = useState<string | null>(
@@ -77,7 +88,7 @@ export default function App() {
   // Exam Mode Round State
   const [roundKind, setRoundKind] = useState<RoundKind>('practice');
   const [questions, setQuestions] = useState<QuizQuestion[]>(() =>
-    generatePracticeRound('all', 'mixed', 8)
+    generatePracticeRound(ALL_CONCRETE_TOPIC_IDS, 'mixed', 8)
   );
   const [questionIndex, setQuestionIndex] = useState(0);
   const [userClick, setUserClick] = useState<UserMapClick | null>(null);
@@ -122,8 +133,8 @@ export default function App() {
   }, [mode, roundComplete]);
 
   const startPracticeRound = useCallback(
-    (nextTopic: TopicId, nextTypeFilter: QuestionTypeFilter) => {
-      const nextQuestions = generatePracticeRound(nextTopic, nextTypeFilter, 8);
+    (nextTopics: ConcreteTopicId[], nextTypeFilter: QuestionTypeFilter) => {
+      const nextQuestions = generatePracticeRound(nextTopics, nextTypeFilter, 8);
       setMode('exam');
       setRoundKind('practice');
       setQuestions(nextQuestions);
@@ -158,28 +169,26 @@ export default function App() {
     setSelectedReviewIndex(0);
   }, []);
 
-  const handleTopicChange = (nextTopic: TopicId) => {
-    setTopic(nextTopic);
-    if (nextTopic !== 'soils' && nextTopic !== 'crops') {
-      const firstPt = MAP_POINTS.find((p) =>
-        nextTopic === 'all'
-          ? true
-          : nextTopic === 'all-geography'
-            ? p.subject === 'geography'
-            : p.topic === nextTopic
-      );
+  const handleTopicsChange = (nextTopics: ConcreteTopicId[]) => {
+    if (nextTopics.length === 0) return;
+    setSelectedTopics(nextTopics);
+    const isSingleSoilsOrCrops =
+      nextTopics.length === 1 &&
+      (nextTopics[0] === 'soils' || nextTopics[0] === 'crops');
+    if (!isSingleSoilsOrCrops) {
+      const firstPt = MAP_POINTS.find((p) => nextTopics.includes(p.topic));
       setSelectedStudyPointId(firstPt?.id ?? null);
       setSelectedStudyRiverId(null);
     }
     if (mode === 'exam') {
-      startPracticeRound(nextTopic, questionTypeFilter);
+      startPracticeRound(nextTopics, questionTypeFilter);
     }
   };
 
   const handleQuestionTypeChange = (nextType: QuestionTypeFilter) => {
     setQuestionTypeFilter(nextType);
     if (mode === 'exam') {
-      startPracticeRound(topic, nextType);
+      startPracticeRound(selectedTopics, nextType);
     }
   };
 
@@ -318,36 +327,28 @@ export default function App() {
       {/* Workspace Filter Bar: Chapter/Topic Filter + Question Typology Filter */}
       <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
         <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-          {/* Chapter / Topic Selector + Geography Only Quick Toggle */}
+          {/* Multi-Chapter Selector + Geography Only Quick Toggle */}
           <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
-            <label
-              htmlFor="topic-filter-select"
-              className="text-xs font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0"
-            >
-              Topic
-            </label>
-            <select
-              id="topic-filter-select"
-              aria-label="Chapter / Topic"
-              value={topic}
-              onChange={(e) => handleTopicChange(e.target.value as TopicId)}
-              className="h-8 sm:h-9 pl-2.5 pr-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600 flex-1 sm:flex-initial sm:max-w-[320px] min-w-0 truncate"
-            >
-              {TOPICS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+              Chapters
+            </span>
+            <ChapterPicker
+              selectedTopics={selectedTopics}
+              onApplyTopics={handleTopicsChange}
+            />
             <button
               type="button"
-              aria-pressed={topic === 'all-geography'}
+              aria-pressed={isGeographyOnly}
               onClick={() =>
-                handleTopicChange(topic === 'all-geography' ? 'all' : 'all-geography')
+                handleTopicsChange(
+                  isGeographyOnly
+                    ? [...ALL_CONCRETE_TOPIC_IDS]
+                    : [...ALL_GEOGRAPHY_TOPIC_IDS]
+                )
               }
               title="Practice all Geography chapters without History"
               className={`h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${
-                topic === 'all-geography'
+                isGeographyOnly
                   ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-600 dark:border-teal-500 text-teal-800 dark:text-teal-300'
                   : 'bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
@@ -421,7 +422,7 @@ export default function App() {
           <IndiaMap
             mode={mode}
             darkMode={darkMode}
-            topic={topic}
+            selectedTopics={selectedTopics}
             selectedStudyPointId={selectedStudyPointId}
             selectedStudyRiverId={selectedStudyRiverId}
             selectedStudySoilId={selectedStudySoilId}
@@ -450,7 +451,7 @@ export default function App() {
         >
           {mode === 'study' ? (
             <StudyDeck
-              topic={topic}
+              selectedTopics={selectedTopics}
               selectedPointId={selectedStudyPointId}
               selectedRiverId={selectedStudyRiverId}
               selectedSoilId={selectedStudySoilId}
@@ -465,7 +466,9 @@ export default function App() {
               }}
               onSelectSoil={(id) => setSelectedStudySoilId(id || null)}
               onSelectCrop={(id) => setSelectedStudyCropId(id)}
-              onSwitchToExam={() => startPracticeRound(topic, questionTypeFilter)}
+              onSwitchToExam={() =>
+                startPracticeRound(selectedTopics, questionTypeFilter)
+              }
             />
           ) : roundComplete ? (
             <RoundSummary
@@ -476,7 +479,7 @@ export default function App() {
               onSelectReviewIndex={setSelectedReviewIndex}
               onStartBoardMock={startBoardMock}
               onStartPractice={() =>
-                startPracticeRound(topic, questionTypeFilter)
+                startPracticeRound(selectedTopics, questionTypeFilter)
               }
               onOpenStudyMode={() => setMode('study')}
             />
@@ -499,7 +502,7 @@ export default function App() {
               onRestartRound={() =>
                 roundKind === 'board-mock'
                   ? startBoardMock()
-                  : startPracticeRound(topic, questionTypeFilter)
+                  : startPracticeRound(selectedTopics, questionTypeFilter)
               }
             />
           ) : null}
