@@ -227,12 +227,12 @@ export const ExamDeck: React.FC<ExamDeckProps> = ({
                 type="text"
                 value={typedAnswer}
                 onChange={(e) => onTypedAnswerChange(e.target.value)}
-                placeholder="Type your syllabus answer..."
+                placeholder="Type your syllabus answer (spelling tolerant)..."
                 autoComplete="off"
                 className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-600 dark:focus:ring-teal-500"
               />
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Standard NCERT names, official aliases (e.g. Cochin, Regur, Orissa), state abbreviations, and single minor typos are accepted.
+                Minor spelling mistakes, common aliases (e.g. Cochin, Regur, Orissa), and state abbreviations are accepted.
               </p>
             </div>
           ) : (
@@ -353,9 +353,9 @@ export const ExamDeck: React.FC<ExamDeckProps> = ({
         </div>
       )}
 
-      {/* Quiet bottom helper on balanced board grading */}
+      {/* Quiet bottom helper on forgiving grading */}
       <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-        Board Exam Grading: Aim within the right region of the state (~115 km, or up to ~210 km inside the target state) and spell syllabus names accurately.
+        Forgiving Board Grading: Clicking the target state, border region, river corridor, or general vicinity (~165 km) counts — exact coordinates are never required.
       </div>
     </div>
   );

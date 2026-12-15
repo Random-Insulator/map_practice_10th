@@ -183,10 +183,7 @@ export function expandAbbreviation(raw: string): string {
 }
 
 /**
- * Checks whether `userInput` matches any string in `acceptedAliases` with balanced spelling tolerance:
- * - Exact match on normalized, abbreviation-expanded, or stopword-stripped form
- * - Strict edit tolerance: 0 edits for <=4 chars, 1 edit for 5–10 chars, 2 edits for >=11 chars
- * - Prefix match only for very long official names (>=10 typed chars matching the start of target)
+ * Checks whether `userInput` forgivingly matches any string in `acceptedAliases`.
  */
 export function isFuzzyMatch(userInput: string, acceptedAliases: string[]): boolean {
   const trimmed = userInput.trim();
@@ -210,7 +207,7 @@ export function isFuzzyMatch(userInput: string, acceptedAliases: string[]): bool
       return true;
     }
 
-    // Compare normalized forms with tighter spelling tolerance
+    // Compare best normalized forms with spelling tolerance
     const pairs: [string, string][] = [
       [basicInput, basicAlias],
       [expandedInput, expandedAlias],
@@ -221,17 +218,13 @@ export function isFuzzyMatch(userInput: string, acceptedAliases: string[]): bool
 
     for (const [u, target] of pairs) {
       if (!u || !target) continue;
-
-      // Only allow prefix match for very long official names (e.g. "netaji subhash" -> "netaji subhash chandra bose")
-      if (u.length >= 10 && target.startsWith(u)) return true;
+      // Allow prefix containment for long official names (e.g. "netaji subhash" matching "netaji subhash chandra bose")
+      if (u.length >= 6 && target.includes(u)) return true;
+      if (target.length >= 6 && u.includes(target)) return true;
 
       const maxLen = Math.max(u.length, target.length);
-      const minLen = Math.min(u.length, target.length);
-      // Reject wildly mismatched lengths
-      if (maxLen - minLen > 2) continue;
-
-      const allowedEdits = maxLen <= 4 ? 0 : maxLen <= 10 ? 1 : 2;
-      if (allowedEdits > 0 && levenshtein(u, target) <= allowedEdits) {
+      const allowedEdits = maxLen <= 4 ? 1 : maxLen <= 8 ? 2 : 3;
+      if (levenshtein(u, target) <= allowedEdits) {
         return true;
       }
     }
